@@ -1,0 +1,37 @@
+:root {
+  --bg-deep: #0a0e17;
+  --bg-panel: #121826;
+  --bg-panel-2: #161d2c;
+  --border-subtle: #1e293b;
+  --border-faint: #24304a;
+
+  --accent-cyan: #00d9c0;
+  --accent-cyan-soft: rgba(0, 217, 192, 0.14);
+  --accent-violet: #818cf8;
+  --accent-amber: #f59e0b;
+  --accent-rose: #f43f5e;
+
+  --ink: #0f172a;
+  --text-muted: #64748b;
+  --surface: #f4f6fa;
+  --surface-card: #ffffff;
+
+  --font-display: 'Space Grotesk', 'Segoe UI', sans-serif;
+  --font-body: 'Inter', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input {
+  font-family: inherit;
+}
