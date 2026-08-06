@@ -78,6 +78,12 @@ export default function Dashboard({ perfil, onSalir }) {
       script.async = true;
       document.body.appendChild(script);
     }
+    if (!window.XLSX) {
+      const scriptXlsx = document.createElement('script');
+      scriptXlsx.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      scriptXlsx.async = true;
+      document.body.appendChild(scriptXlsx);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userRole]);
 
@@ -301,6 +307,142 @@ export default function Dashboard({ perfil, onSalir }) {
     doc.save('Reporte_Innova_General.pdf');
   };
 
+  // --- Consultas SQL equivalentes (documentadas y mostradas en pantalla) ---
+  const SQL_PEDIDOS_SEMANA = `select codigo, cliente_nombre, estado, fecha
+from pedidos
+where fecha >= current_date - interval '7 days'
+order by fecha desc;`;
+
+  const SQL_INVENTARIO = `select id, nombre, descripcion, precio, stock,
+       (precio * stock) as valor_total
+from productos
+order by nombre;`;
+
+  const SQL_TECNICOS_DISPONIBLES = `select codigo, nombre, especialidad
+from tecnicos
+where disponible = true
+order by nombre;`;
+
+  const SQL_FACTURA = `select codigo, cliente_nombre, estado, fecha
+from pedidos
+where id = :id;`;
+
+  // --- Reporte semanal de pedidos (PDF) ---
+  const obtenerPedidosSemana = () => {
+    const haceUnaSemana = new Date();
+    haceUnaSemana.setDate(haceUnaSemana.getDate() - 7);
+    return pedidos.filter((p) => new Date(p.fecha) >= haceUnaSemana);
+  };
+
+  const generarReportePedidosSemanal = () => {
+    const { jsPDF } = window.jspdf || {};
+    if (!jsPDF) { alert('La librería PDF aún se está cargando. Intenta de nuevo en unos segundos.'); return; }
+    const pedidosSemana = obtenerPedidosSemana();
+    const doc = new jsPDF();
+    const fechaActual = new Date().toLocaleDateString();
+
+    doc.setFillColor(10, 14, 23);
+    doc.rect(0, 0, 210, 32, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(17);
+    doc.text('SISTEMA INNOVA - REPORTE SEMANAL DE PEDIDOS', 14, 20);
+    doc.setTextColor(100, 100, 100);
+    doc.setFontSize(10);
+    doc.text(`Rango: últimos 7 días  |  Emitido: ${fechaActual}`, 14, 42);
+    doc.text(`Total de pedidos en el rango: ${pedidosSemana.length}`, 14, 48);
+
+    let y = 60;
+    doc.setFillColor(226, 232, 240);
+    doc.rect(14, y, 182, 8, 'F');
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Código', 18, y + 6); doc.text('Cliente', 55, y + 6); doc.text('Fecha', 130, y + 6); doc.text('Estado', 165, y + 6);
+    y += 10;
+    doc.setFont(undefined, 'normal');
+    pedidosSemana.forEach((p) => {
+      if (y > 270) { doc.addPage(); y = 20; }
+      doc.text(p.codigo, 18, y);
+      doc.text(String(p.cliente_nombre).substring(0, 32), 55, y);
+      doc.text(p.fecha, 130, y);
+      doc.text(p.estado, 165, y);
+      y += 8;
+    });
+    if (pedidosSemana.length === 0) {
+      doc.text('No hay pedidos registrados en los últimos 7 días.', 18, y);
+    }
+    doc.save(`Reporte_Semanal_Pedidos_${fechaActual.replaceAll('/', '-')}.pdf`);
+  };
+
+  // --- Listado de inventario (XLS) ---
+  const generarInventarioXLS = () => {
+    const XLSX = window.XLSX;
+    if (!XLSX) { alert('La librería de Excel aún se está cargando. Intenta de nuevo en unos segundos.'); return; }
+    const filas = productos.map((p) => ({
+      ID: p.id,
+      Nombre: p.nombre,
+      Descripcion: p.descripcion,
+      Precio: Number(p.precio),
+      Stock: p.stock,
+      'Valor Total': Number(p.precio) * p.stock,
+    }));
+    const hoja = XLSX.utils.json_to_sheet(filas);
+    hoja['!cols'] = [{ wch: 6 }, { wch: 25 }, { wch: 35 }, { wch: 10 }, { wch: 8 }, { wch: 14 }];
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Inventario');
+    XLSX.writeFile(libro, 'Listado_Inventario_Innova.xlsx');
+  };
+
+  // --- Listado de técnicos disponibles (CSV) ---
+  const generarTecnicosDisponiblesCSV = () => {
+    const disponibles = tecnicos.filter((t) => t.disponible);
+    const encabezado = ['Codigo', 'Nombre', 'Especialidad'];
+    const filas = disponibles.map((t) => [t.codigo, t.nombre, t.especialidad]);
+    const contenido = [encabezado, ...filas]
+      .map((fila) => fila.map((campo) => `"${String(campo).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob(['\ufeff' + contenido], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = 'Tecnicos_Disponibles_Innova.csv';
+    document.body.appendChild(enlace);
+    enlace.click();
+    document.body.removeChild(enlace);
+    URL.revokeObjectURL(url);
+  };
+
+  // --- Factura individual por pedido (PDF) ---
+  const generarFacturaPDF = (pedido) => {
+    const { jsPDF } = window.jspdf || {};
+    if (!jsPDF) { alert('La librería PDF aún se está cargando. Intenta de nuevo en unos segundos.'); return; }
+    const doc = new jsPDF();
+    const fechaActual = new Date().toLocaleDateString();
+
+    doc.setFillColor(10, 14, 23);
+    doc.rect(0, 0, 210, 32, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(18);
+    doc.text('SISTEMA INNOVA - FACTURA', 14, 20);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(11);
+    doc.text(`Factura N°: ${pedido.codigo}`, 14, 46);
+    doc.text(`Cliente: ${pedido.cliente_nombre}`, 14, 54);
+    doc.text(`Fecha del pedido: ${pedido.fecha}`, 14, 62);
+    doc.text(`Estado: ${pedido.estado}`, 14, 70);
+    doc.text(`Emitida el: ${fechaActual}`, 14, 78);
+
+    doc.setDrawColor(226, 232, 240);
+    doc.line(14, 86, 196, 86);
+
+    doc.setFontSize(9);
+    doc.setTextColor(100, 100, 100);
+    doc.text('Documento generado automáticamente por Sistema Innova.', 14, 280);
+
+    doc.save(`Factura_${pedido.codigo}.pdf`);
+  };
+
   // ============================== VISTAS ==============================
 
   const renderPanelDeControl = () => (
@@ -485,13 +627,45 @@ export default function Dashboard({ perfil, onSalir }) {
   );
 
   const renderReportes = () => (
-    <div className="generic-view generic-view-centered">
-      <div className="empty-state-icon"><FileText size={40} /></div>
-      <h2>Módulo de Reportes Estadísticos</h2>
-      <p className="view-subtitle">Genera y exporta un informe PDF oficial con el estado actual del sistema.</p>
-      <button onClick={generarReportePDF} className="btn-action-primary btn-lg">
-        <Download size={16} /> Exportar Reporte General (.PDF)
-      </button>
+    <div className="generic-view">
+      <div className="view-header-actions">
+        <div><h2>Módulo de Reportes Estadísticos</h2><p className="view-subtitle">Consultas ejecutadas contra la base de datos y exportadas en el formato requerido.</p></div>
+      </div>
+
+      <div className="reportes-grid">
+        <div className="reporte-card">
+          <h3>Reporte General del Sistema</h3>
+          <p>Resumen ejecutivo con inventario y directorio de clientes.</p>
+          <button onClick={generarReportePDF} className="btn-action-primary"><Download size={15} /> Exportar (.PDF)</button>
+        </div>
+
+        <div className="reporte-card">
+          <h3>Reporte Semanal de Pedidos</h3>
+          <p>Pedidos registrados en los últimos 7 días.</p>
+          <button onClick={generarReportePedidosSemanal} className="btn-action-primary"><Download size={15} /> Exportar (.PDF)</button>
+          <pre className="sql-block">{SQL_PEDIDOS_SEMANA}</pre>
+        </div>
+
+        <div className="reporte-card">
+          <h3>Listado de Inventario</h3>
+          <p>Todos los productos con precio, stock y valor total.</p>
+          <button onClick={generarInventarioXLS} className="btn-action-primary"><Download size={15} /> Exportar (.XLS)</button>
+          <pre className="sql-block">{SQL_INVENTARIO}</pre>
+        </div>
+
+        <div className="reporte-card">
+          <h3>Técnicos Disponibles</h3>
+          <p>Técnicos actualmente disponibles para asignación.</p>
+          <button onClick={generarTecnicosDisponiblesCSV} className="btn-action-primary"><Download size={15} /> Exportar (.CSV)</button>
+          <pre className="sql-block">{SQL_TECNICOS_DISPONIBLES}</pre>
+        </div>
+
+        <div className="reporte-card">
+          <h3>Facturas por Pedido</h3>
+          <p>Genera la factura individual de cualquier pedido desde la pestaña "Gestión de Pedidos".</p>
+          <pre className="sql-block">{SQL_FACTURA}</pre>
+        </div>
+      </div>
     </div>
   );
 
@@ -521,6 +695,7 @@ export default function Dashboard({ perfil, onSalir }) {
                 {pedido.estado === 'Aprobado' && (
                   <button className="btn-mini btn-mini-info" onClick={() => actualizarEstadoPedido(pedido.id, 'Completado')}>Finalizar</button>
                 )}
+                <button className="btn-mini btn-mini-muted" onClick={() => generarFacturaPDF(pedido)}><Download size={13} /> Factura</button>
               </td>
             </tr>
           ))}
